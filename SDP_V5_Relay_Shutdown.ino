@@ -39,8 +39,8 @@ const byte Solar_Pin = A3;
 
 //photoresistor
 int Photo_R = 0;
-const int light_Higher = 750; // Adjust this cutoff value for your lighting 
-const int light_Lower = 450; // Adjust this cutoff value for your lighting 
+const int light_Higher_Threshold = 750; // Adjust this cutoff value for your lighting 
+const int light_Lower_Threshold = 450; // Adjust this cutoff value for your lighting 
 // daytime threshold  450 - 750 cloudy operation
 // lower value means more light exposure
 
@@ -55,6 +55,7 @@ const float Solar_cutoff = 11.9;
 float current_mA = 0;
 float power_load = 0;
 const float IT_R = 8.8;
+const float Daytime_Op = 1.2;
 // states
 int Relay_state = 0; // manages the current state of the system
 const int day = 1;
@@ -122,13 +123,16 @@ void loop()
       //first check is to see that the solar/battey and PEM does not have enough voltage so start shutdown
       if(Solar_Battery_Voltage < Solar_cutoff && PEM_Voltage < PEM_cutoff){
         if(Relay_state != Shutdown){
+          lcd.clear();
+          lcd.setCursor(0, 0); // (Column 0, Row 0)
+          lcd.print("S: PEM Down");
           State_Shutdown();
           Relay_state = Shutdown;
         }
         IT_LOAD_Watt(); // print the IT load with the system state     
       }
 
-      else if(Photo_R < light_threshold && Solar_Battery_Voltage > Solar_cutoff){// photoresister detects sufficient sunlight, daytime operation
+      else if(Photo_R < light_Lower_Threshold && Solar_Battery_Voltage > Solar_cutoff){// photoresister detects sufficient sunlight, daytime operation
       // checks if we are not in daytime state, if not configurate relay to support daytime operation, if already in daytime configuration nothing needs to be change
         if(Relay_state != day){
           State_Daytime();
@@ -196,14 +200,7 @@ void State_nighttime(){
   digitalWrite(PEM_relay, HIGH); // Normally open; High -> Closed; Low -> Open
   delay(500); // delay for the FC to reach efficient current
   digitalWrite(Solar_Battery_relay, HIGH); // Normally closed ; LOW -> Closed; HIGH -> Open
-  delay(5000);
-  Serial.print("Power: ");
-  Serial.println(power_load);
-    Serial.print("Power: ");
-  Serial.println(power_load);
-    Serial.print("Voltage: ");
-  Serial.println(PEM_Voltage);
-  
+  delay(2000);//delay so the PEM can sstabalizebefore we check again
 }
 
 void PEM_Down(){//fuel cell is down closed battery/solar relay
@@ -226,6 +223,9 @@ Open relay for IT load
 Display on LCD System shutdown
 */
 void State_Shutdown(){
+  lcd.clear();
+  lcd.setCursor(0, 0); // (Column 0, Row 0)
+  lcd.print("S: PEM Down");
   digitalWrite(PEM_relay, HIGH);
   digitalWrite(Solar_Battery_relay, LOW);
   digitalWrite(Comm_relay, HIGH);// Normally closed; LOW -> Closed; HIGH -> Open
@@ -269,28 +269,40 @@ void IT_LOAD_Watt(){
   lcd.clear();
   lcd.setCursor(0, 0); // (Column 0, Row 0)
   if (Relay_state == day){
+    power_load = power_load * Daytime_Op;
     lcd.print("S: Day");
+    lcd.setCursor(0, 1); // (Column 0, Row 0)
+    lcd.print("IT Load: ");
+    lcd.print(power_load, 2);
+    lcd.print("W"); 
   }
   else if (Relay_state == night){
     Photo_R = Photo_R_Value();
-    if(Photo_R > ){
+    if(Photo_R >= light_Lower_Threshold && Photo_R < light_Higher_Threshold){
       lcd.print("S: Cloudy");
+      lcd.setCursor(0, 1); // (Column 0, Row 0)
+      lcd.print("IT Load: ");
+      lcd.print(power_load, 2);
+      lcd.print("W"); 
     }
     else{
       lcd.print("S: Night");
+      lcd.setCursor(0, 1); // (Column 0, Row 0)
+      lcd.print("IT Load: ");
+      lcd.print(power_load, 2);
+      lcd.print("W"); 
     }
   }
   else if(Relay_state == PEM_D){
     lcd.print("S: PEM Down");
+    lcd.setCursor(0, 1); // (Column 0, Row 0)
+    lcd.print("IT Load: ");
+    lcd.print(power_load, 2);
+    lcd.print("W"); 
   }
   else{
     lcd.print("System Down!!!");
   }
-  lcd.setCursor(0, 1); // (Column 0, Row 0)
-  lcd.print("IT Load: ");
-  
-  lcd.print(power_load, 2);
-  lcd.print("W");   
   Serial.print("Power: ");
   Serial.println(power_load, 4);
   Serial.print("IT Voltage: ");
