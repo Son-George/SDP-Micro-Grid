@@ -15,24 +15,23 @@
 #include <LiquidCrystal_I2C.h>
 #include <Adafruit_INA219.h>
 
-Adafruit_INA219 ina219(0x41);
+//Adafruit_INA219 ina219(0x41);
 LiquidCrystal_I2C lcd(0x27, 16, 2);
 INA226 INA(0x40);
-ezButton power_switch(3);
+
 
 //Relays 1 and 2 will now be for the Solar panel and battery converter //Normally closed
 //Relays 3 and 4 will now be for the PEM converters //Normally open
 //Relay 5 will be for fan converter //Normally closed
-//Relay 6 will be for IT load converter //Normally closed
-//Relay 7 will be for communication converter //Normally closed
+//Relay 6 will be for communication converter//Normally closed
+//Relay 7 will be for IT load converter //Normally closed
 
 const int PEM_relay = 25; // Normally closed, relay 1, 2
 const int Solar_Battery_relay = 27; // normaly open, relay 3, 4
 const int Fan_relay = 29; // Normally closed, relay 5
-const int IT_relay = 31; // normally closed, relay 6
-const int Comm_relay = 33; // Normally closed, relay 7
-const byte IT_Load_Pin = A0; 
-const byte PEM_Pin = A1;
+const int Comm_relay = 31; // normally closed, relay 6
+const int IT_relay = 33; // Normally closed, relay 7
+const byte IT_Load_Pin = A1; 
 const int photoPin = A2;  // Photoresistor pin
 const byte Solar_Pin = A3;
 
@@ -40,7 +39,9 @@ const byte Solar_Pin = A3;
 
 //photoresistor
 int Photo_R = 0;
-const int light_threshold = 350; // Adjust this cutoff value for your lighting 
+const int light_Higher = 750; // Adjust this cutoff value for your lighting 
+const int light_Lower = 450; // Adjust this cutoff value for your lighting 
+// daytime threshold  450 - 750 cloudy operation
 // lower value means more light exposure
 
 // Voltage parameter
@@ -53,7 +54,7 @@ const float PEM_cutoff = 23.9;
 const float Solar_cutoff = 11.9;
 float current_mA = 0;
 float power_load = 0;
-
+const float IT_R = 8.8;
 // states
 int Relay_state = 0; // manages the current state of the system
 const int day = 1;
@@ -82,15 +83,16 @@ void setup() {
   lcd.backlight();     // Turn on the backlight
   
   //initialize current sensor 
-  ina219.begin();
-
-  power_switch.setDebounceTime(50);
-
-  Serial.begin(115200);
+  //ina219.begin();
+  if (!INA.begin() )
+  {
+    Serial.println("could not connect ina219 Current. Fix and Reboot");
+  }
+   Serial.begin(115200);
   Wire.begin();
   if (!INA.begin() )
   {
-    Serial.println("could not connect. Fix and Reboot");
+    Serial.println("could not connect ina226 voltage. Fix and Reboot");
   }
   INA.setMaxCurrentShunt(1, 0.002);
   Serial.println("\nBUS");
@@ -110,10 +112,6 @@ void loop()
 	}
 	else
 	{
-    power_switch.loop();
-    Serial.println(power_switch.getState());
-    while(power_switch.getState() == LOW){ // switch power is on
-
       PEM_Volt_read();// read voltage and store it to the global variable
       Solar_Battery_Voltage = Read_Volt(Solar_Pin);
       // read the value of the photoresister to determine operation state
@@ -159,9 +157,6 @@ void loop()
           
         }
 	   	delay(100);
-      power_switch.loop();
-      Serial.println(power_switch.getState());
-    }// end of while loop when the power is on
 	}
   
 }
@@ -171,7 +166,7 @@ void loop()
 void Start_up(){
   Serial.println("State: starting up Battery discharging");
   digitalWrite(Solar_Battery_relay, LOW);//Normally closed ; LOW -> Closed; HIGH -> Open
-  digitalWrite(PEM_relay, LOW);// Normally open; High -> Closed; Low -> Open
+  digitalWrite(PEM_relay, HIGH);// Normally open; High -> Closed; Low -> Open
   digitalWrite(Fan_relay, LOW);// Normally closed; LOW -> Closed; HIGH -> Open
   digitalWrite(IT_relay, LOW);// Normally closed; LOW -> Closed; HIGH -> Open
   digitalWrite(Comm_relay, LOW);// Normally closed; LOW -> Closed; HIGH -> Open
@@ -201,6 +196,14 @@ void State_nighttime(){
   digitalWrite(PEM_relay, HIGH); // Normally open; High -> Closed; Low -> Open
   delay(500); // delay for the FC to reach efficient current
   digitalWrite(Solar_Battery_relay, HIGH); // Normally closed ; LOW -> Closed; HIGH -> Open
+  delay(5000);
+  Serial.print("Power: ");
+  Serial.println(power_load);
+    Serial.print("Power: ");
+  Serial.println(power_load);
+    Serial.print("Voltage: ");
+  Serial.println(PEM_Voltage);
+  
 }
 
 void PEM_Down(){//fuel cell is down closed battery/solar relay
@@ -208,7 +211,6 @@ void PEM_Down(){//fuel cell is down closed battery/solar relay
   digitalWrite(Fan_relay, LOW);// Normally closed; LOW -> Closed; HIGH -> Open
   digitalWrite(IT_relay, LOW);// Normally closed; LOW -> Closed; HIGH -> Open
   digitalWrite(Comm_relay, LOW);// Normally closed; LOW -> Closed; HIGH -> Open
-
   digitalWrite(Solar_Battery_relay, LOW); //Normally closed ; LOW -> Closed; HIGH -> Open
   delay(500);// delay FC to be open
   digitalWrite(PEM_relay, LOW); // Normally open; High -> Closed; Low -> Open
@@ -224,11 +226,17 @@ Open relay for IT load
 Display on LCD System shutdown
 */
 void State_Shutdown(){
+  digitalWrite(PEM_relay, HIGH);
+  digitalWrite(Solar_Battery_relay, LOW);
   digitalWrite(Comm_relay, HIGH);// Normally closed; LOW -> Closed; HIGH -> Open
-  delay(500);
+  delay(1000);
   digitalWrite(Fan_relay, HIGH);// Normally closed; LOW -> Closed; HIGH -> Open
   delay(3000);
   digitalWrite(IT_relay, HIGH);// Normally closed; LOW -> Closed; HIGH -> Open
+  delay(1000);
+  digitalWrite(Solar_Battery_relay, HIGH);
+  delay(1000);
+  digitalWrite(PEM_relay, LOW);
   
   //digitalWrite(Solar_Battery_relay, LOW);//Normally closed ; LOW -> Closed; HIGH -> Open
   //digitalWrite(PEM_relay, LOW);// Normally open; High -> Closed; Low -> Open
@@ -248,22 +256,29 @@ int Photo_R_Value(){// can be ommited and added to main code
 
 
 void PEM_Volt_read(){
-  Serial.println("PEM Voltage relay: ");
+  Serial.print("PEM Voltage relay: ");
   PEM_Voltage = INA.getBusVoltage();
   Serial.println( PEM_Voltage, 3);
 }
 
 void IT_LOAD_Watt(){
-  current_mA = ina219.getCurrent_mA();
-  PEM_Volt_read();
-  power_load = (current_mA * PEM_Voltage)/ 1000;
+  //current_mA = ina219.getCurrent_mA();
+  IT_Voltage = Read_Volt(IT_Load_Pin);
+  power_load = IT_Voltage * IT_Voltage / IT_R;
+  //power_load = (current_mA * IT_Voltage)*1000;
   lcd.clear();
   lcd.setCursor(0, 0); // (Column 0, Row 0)
   if (Relay_state == day){
     lcd.print("S: Day");
   }
   else if (Relay_state == night){
-    lcd.print("S: Night");
+    Photo_R = Photo_R_Value();
+    if(Photo_R > ){
+      lcd.print("S: Cloudy");
+    }
+    else{
+      lcd.print("S: Night");
+    }
   }
   else if(Relay_state == PEM_D){
     lcd.print("S: PEM Down");
@@ -273,6 +288,11 @@ void IT_LOAD_Watt(){
   }
   lcd.setCursor(0, 1); // (Column 0, Row 0)
   lcd.print("IT Load: ");
+  
   lcd.print(power_load, 2);
-  lcd.print("W");
+  lcd.print("W");   
+  Serial.print("Power: ");
+  Serial.println(power_load, 4);
+  Serial.print("IT Voltage: ");
+  Serial.println(IT_Voltage,3);
 }
